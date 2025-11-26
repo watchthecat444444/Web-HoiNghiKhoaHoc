@@ -6,7 +6,7 @@ const { sendMail } = require("../utils/mailer");
 
 exports.register = async (req, res) => {
   try {
-    const { username, password, email } = req.body;
+    const { username, password, email, firstName, lastName } = req.body || {};
     if (!username || !password) {
       return res.status(400).json({ message: "Thiếu username hoặc password" });
     }
@@ -16,7 +16,13 @@ exports.register = async (req, res) => {
       return res.status(400).json({ message: "Người dùng đã tồn tại" });
     }
 
-    const user = new User({ username, password, email });
+    const user = new User({
+      username,
+      password,
+      email,
+      firstName: firstName || undefined,
+      lastName: lastName || undefined,
+    });
     await user.save();
 
     // Tự động đăng nhập sau khi tạo tài khoản

@@ -126,6 +126,7 @@ export default function DefaultLayout({ children }) {
           { to: "/organizer/papers", label: "Bài báo & phản biện", icon: FileText },
           { to: "/organizer/member-list", label: "Tiến độ công việc", icon: Users },
           { to: "/organizer/members", label: "Quản lý thành viên", icon: Users },
+          { to: "/organizer/schedule", label: "Yêu cầu lịch trình", icon: CalendarDays },
         ],
       });
     }

@@ -42,6 +42,7 @@ import ProfilePage from "./pages/profile";
 import NotificationsPage from "./pages/notifications";
 import ResetPasswordPage from "./pages/reset-password";
 import ChangePasswordPage from "./pages/change-password";
+import OrganizerScheduleRequests from "./pages/organizer/schedule";
 import PageLoader from "@/components/pageLoader";
 import RoleRoute from "@/components/guards/roleRoute";
 import AuthRoute from "@/components/guards/authRoute";
@@ -101,6 +102,7 @@ function AppRoutes() {
         <Route path="/organizer/papers/:id/assign" element={<RoleRoute requireRole="organizer"><AssignReviewerPage /></RoleRoute>} />
         <Route path="/organizer/member-list" element={<RoleRoute requireRole="organizer"><OrganizerMemberListPage /></RoleRoute>} />
         <Route path="/organizer/members" element={<RoleRoute requireRole="organizer"><OrganizerMembersPage /></RoleRoute>} />
+        <Route path="/organizer/schedule" element={<RoleRoute requireRole="organizer"><OrganizerScheduleRequests /></RoleRoute>} />
 
         {/* Trang thư ký */}
         <Route path="/secretary" element={<RoleRoute requireRole="secretary"><SecretaryDashboard /></RoleRoute>} />

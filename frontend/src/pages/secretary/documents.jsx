@@ -11,11 +11,15 @@ const OrganizerDocuments = () => {
     type: "invitation",
     name: "",
     role: "speaker",
+    email: "",
   });
   const [openType, setOpenType] = useState(false);
   const [openRole, setOpenRole] = useState(false);
   const [meta, setMeta] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loadingPdf, setLoadingPdf] = useState(false);
+  const [loadingEmail, setLoadingEmail] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -25,6 +29,15 @@ const OrganizerDocuments = () => {
       } catch {
         setMeta(null);
       }
+      try {
+        setHistoryLoading(true);
+        const h = await api.docHistory();
+        setHistory(Array.isArray(h) ? h : []);
+      } catch {
+        setHistory([]);
+      } finally {
+        setHistoryLoading(false);
+      }
     })();
   }, []);
 
@@ -33,7 +46,7 @@ const OrganizerDocuments = () => {
   };
 
   const handleGenerate = async () => {
-    if (loading) return;
+    if (loadingPdf || loadingEmail) return;
     if (!form.name || !form.role) {
       const msg = "Vui lòng nhập họ tên và vai trò";
       showToast({ type: "error", message: msg });
@@ -41,7 +54,7 @@ const OrganizerDocuments = () => {
     }
     const url = form.type === "invitation" ? "/api/documents/invitation" : "/api/documents/certificate";
     try {
-      setLoading(true);
+      setLoadingPdf(true);
       const res = await fetch(`${API_BASE}${url}`, {
         method: "POST",
         credentials: "include",
@@ -58,11 +71,52 @@ const OrganizerDocuments = () => {
       link.remove();
       const msg = "Đã tạo và tải xuống PDF";
       showToast({ type: "success", message: msg });
+      try {
+        const h = await api.docHistory();
+        setHistory(Array.isArray(h) ? h : []);
+      } catch {}
     } catch (e) {
       const msg = e?.message || "Không tạo được PDF";
       showToast({ type: "error", message: msg });
     } finally {
-      setLoading(false);
+      setLoadingPdf(false);
+    }
+  };
+
+  const handleSendEmail = async () => {
+    if (loadingEmail || loadingPdf) return;
+    if (form.type !== "invitation") {
+      showToast({
+        type: "error",
+        message: "Gửi email chỉ áp dụng cho giấy mời.",
+      });
+      return;
+    }
+    if (!form.name || !form.role || !form.email) {
+      const msg = "Vui lòng nhập họ tên, vai trò và email người nhận.";
+      showToast({ type: "error", message: msg });
+      return;
+    }
+    try {
+      setLoadingEmail(true);
+      await api.docInvitationEmail({
+        name: form.name,
+        role: form.role,
+        email: form.email,
+      });
+      showToast({
+        type: "success",
+        message: "Đã gửi email giấy mời.",
+      });
+      try {
+        const h = await api.docHistory();
+        setHistory(Array.isArray(h) ? h : []);
+      } catch {}
+    } catch (e) {
+      const msg = e?.message || "Không gửi được email giấy mời";
+      showToast({ type: "error", message: msg });
+    } finally {
+      setLoadingEmail(false);
     }
   };
 
@@ -110,7 +164,7 @@ const OrganizerDocuments = () => {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="mb-8">
           <CardHeader>
             <CardTitle>Tạo tài liệu PDF</CardTitle>
           </CardHeader>
@@ -197,6 +251,25 @@ const OrganizerDocuments = () => {
                 />
                 <p className="mt-1 text-xs text-gray-500">
                   Họ tên sẽ được in nguyên văn trên giấy mời / giấy chứng nhận.
+                </p>
+              </div>
+
+              {/* Email người nhận (tuỳ chọn, bắt buộc nếu gửi email) */}
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Email người nhận (để gửi giấy mời)
+                </label>
+                <input
+                  type="email"
+                  name="email"
+                  value={form.email}
+                  onChange={handleChange}
+                  placeholder="Ví dụ: example@domain.com"
+                  className="w-full border rounded-lg px-3 py-2"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Nếu nhập email, bạn có thể dùng nút “Gửi email giấy mời” bên
+                  dưới (chỉ áp dụng cho Giấy mời).
                 </p>
               </div>
 
@@ -287,14 +360,112 @@ const OrganizerDocuments = () => {
                 </p>
               </div>
 
-              {/* Nút tạo */}
-              <div className="flex justify-end">
-                <Button onClick={handleGenerate} disabled={loading}>
+              {/* Nút tạo / gửi email */}
+              <div className="flex justify-end gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleSendEmail}
+                  disabled={loadingEmail || loadingPdf || form.type !== "invitation"}
+                >
+                  {loadingEmail ? "Đang gửi email..." : "Gửi email giấy mời"}
+                </Button>
+                <Button onClick={handleGenerate} disabled={loadingPdf || loadingEmail}>
                   <FileText className="w-4 h-4 mr-2" />
-                  {loading ? "Đang tạo PDF..." : "Tạo PDF"}
+                  {loadingPdf ? "Đang tạo PDF..." : "Tạo PDF"}
                 </Button>
               </div>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Lịch sử tạo / gửi giấy mời & chứng nhận */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Lịch sử tạo & gửi giấy mời / chứng nhận</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {historyLoading ? (
+              <p className="text-sm text-gray-500">Đang tải lịch sử...</p>
+            ) : history.length === 0 ? (
+              <p className="text-sm text-gray-500">
+                Chưa có thao tác nào được ghi nhận.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm border border-gray-200 rounded-lg">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">
+                        Thời gian
+                      </th>
+                      <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">
+                        Loại
+                      </th>
+                      <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">
+                        Hành động
+                      </th>
+                      <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">
+                        Họ tên
+                      </th>
+                      <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">
+                        Vai trò
+                      </th>
+                      <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">
+                        Email
+                      </th>
+                      <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">
+                        Người thao tác
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((h) => (
+                      <tr
+                        key={h.id}
+                        className="hover:bg-gray-50 transition-colors"
+                      >
+                        <td className="px-3 py-2 border-b whitespace-nowrap">
+                          {h.createdAt
+                            ? new Date(h.createdAt).toLocaleString("vi-VN")
+                            : ""}
+                        </td>
+                        <td className="px-3 py-2 border-b">
+                          {h.type === "invitation"
+                            ? "Giấy mời"
+                            : h.type === "certificate"
+                            ? "Giấy chứng nhận"
+                            : h.type}
+                        </td>
+                        <td className="px-3 py-2 border-b">
+                          {h.action === "email"
+                            ? "Gửi email"
+                            : h.action === "pdf"
+                            ? "Tạo PDF"
+                            : h.action}
+                        </td>
+                        <td className="px-3 py-2 border-b">{h.name}</td>
+                        <td className="px-3 py-2 border-b">
+                          {h.role === "speaker"
+                            ? "Diễn giả"
+                            : h.role === "author"
+                            ? "Tác giả báo cáo"
+                            : h.role === "reviewer"
+                            ? "Phản biện viên"
+                            : h.role === "attendee"
+                            ? "Người tham dự"
+                            : h.role}
+                        </td>
+                        <td className="px-3 py-2 border-b">{h.email}</td>
+                        <td className="px-3 py-2 border-b">
+                          {h.username || "-"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

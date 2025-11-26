@@ -4,17 +4,21 @@ const Notification = require("../models/Notification");
 
 exports.list = async (_req, res) => {
   try {
-    const items = await Schedule.find({ deleted: { $ne: true } }).sort({ startAt: 1 }).lean();
+    const items = await Schedule.find({ deleted: { $ne: true } })
+      .sort({ startAt: 1 })
+      .lean();
     res.json(
       items.map((s) => ({
         id: String(s._id),
         paperId: s.paperId ? String(s.paperId) : "",
+        requestId: s.requestId ? String(s.requestId) : "",
         title: s.title || "",
         presenterName: s.presenterName,
         room: s.room,
         startAt: s.startAt,
         endAt: s.endAt,
         note: s.note,
+        status: s.status || "pending",
       }))
     );
   } catch (err) {
@@ -23,10 +27,46 @@ exports.list = async (_req, res) => {
   }
 };
 
+// List schedules by schedule request (for organizer/secretary)
+exports.listByRequest = async (req, res) => {
+  try {
+    const requestId = req.params.requestId;
+    if (!requestId) {
+      return res.status(400).json({ message: "Thiếu requestId" });
+    }
+    const items = await Schedule.find({
+      deleted: { $ne: true },
+      requestId,
+    })
+      .sort({ startAt: 1 })
+      .lean();
+    res.json(
+      items.map((s) => ({
+        id: String(s._id),
+        paperId: s.paperId ? String(s.paperId) : "",
+        requestId: s.requestId ? String(s.requestId) : "",
+        title: s.title || "",
+        presenterName: s.presenterName,
+        room: s.room,
+        startAt: s.startAt,
+        endAt: s.endAt,
+        note: s.note,
+        status: s.status || "pending",
+      }))
+    );
+  } catch (err) {
+    console.error("schedule listByRequest error:", err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 // Public read-only schedule for conference website
 exports.publicList = async (_req, res) => {
   try {
-    const items = await Schedule.find({ deleted: { $ne: true } })
+    const items = await Schedule.find({
+      deleted: { $ne: true },
+      $or: [{ status: "approved" }, { status: { $exists: false } }],
+    })
       .sort({ startAt: 1 })
       .populate("paperId", "title")
       .lean();
@@ -80,7 +120,16 @@ exports.acceptedPapers = async (_req, res) => {
 
 exports.create = async (req, res) => {
   try {
-    const { paperId, title, presenterName, room, startAt, endAt, note } = req.body || {};
+    const {
+      paperId,
+      requestId,
+      title,
+      presenterName,
+      room,
+      startAt,
+      endAt,
+      note,
+    } = req.body || {};
     if (!startAt) return res.status(400).json({ message: "Thiếu dữ liệu" });
 
     const payload = {
@@ -90,10 +139,15 @@ exports.create = async (req, res) => {
       startAt,
       endAt,
       note,
+      createdBy: req.session?.user?.userId || undefined,
     };
 
     if (paperId) {
       payload.paperId = paperId;
+    }
+
+    if (requestId) {
+      payload.requestId = requestId;
     }
 
     const s = await Schedule.create(payload);
@@ -110,6 +164,25 @@ exports.create = async (req, res) => {
         });
       }
     }
+
+    // Nếu được tạo từ yêu cầu lập lịch, gửi thông báo cho ban tổ chức
+    if (requestId) {
+      try {
+        const reqDoc = await require("../models/ScheduleRequest").findById(
+          requestId
+        );
+        if (reqDoc && reqDoc.organizerId) {
+          await Notification.create({
+            userId: reqDoc.organizerId,
+            type: "schedule",
+            message: "Ban thư ký đã thêm một phiên vào lịch trình theo yêu cầu của bạn.",
+            data: { scheduleId: String(s._id), requestId: String(requestId) },
+          });
+        }
+      } catch (e) {
+        console.error("notify organizer on schedule create from request error:", e);
+      }
+    }
     res.status(201).json({ id: String(s._id) });
   } catch (err) {
     console.error("schedule create error:", err);
@@ -119,15 +192,69 @@ exports.create = async (req, res) => {
 
 exports.update = async (req, res) => {
   try {
-    const { title, presenterName, room, startAt, endAt, note } = req.body || {};
-    await Schedule.findByIdAndUpdate(req.params.id, {
-      ...(title !== undefined ? { title } : {}),
-      presenterName,
-      room,
-      startAt,
-      endAt,
-      note,
+    const user = req.session?.user;
+    const role = (user?.roles && user.roles[0]) || user?.role || "author";
+    const { title, presenterName, room, startAt, endAt, note, status } =
+      req.body || {};
+
+    const s = await Schedule.findById(req.params.id);
+    if (!s || s.deleted) {
+      return res.status(404).json({ message: "Không tìm thấy" });
+    }
+
+    const update = {};
+
+    // Cho phép thư ký chỉnh sửa nội dung phiên (khi chưa bị xoá)
+    if (role === "secretary" || role === "admin") {
+      if (title !== undefined) update.title = title;
+      if (presenterName !== undefined) update.presenterName = presenterName;
+      if (room !== undefined) update.room = room;
+      if (startAt !== undefined) update.startAt = startAt;
+      if (endAt !== undefined) update.endAt = endAt;
+      if (note !== undefined) update.note = note;
+    }
+
+    // Chỉ ban tổ chức được phép xét duyệt (đổi trạng thái)
+    if (role === "organizer" || role === "admin") {
+      if (status && ["pending", "approved", "rejected"].includes(status)) {
+        update.status = status;
+      }
+    }
+
+    if (Object.keys(update).length === 0) {
+      return res.json({ message: "Không có thay đổi" });
+    }
+
+    const updated = await Schedule.findByIdAndUpdate(s._id, update, {
+      new: true,
     });
+
+    // Nếu organizer đổi trạng thái, gửi thông báo cho người tạo phiên
+    if (
+      (role === "organizer" || role === "admin") &&
+      update.status &&
+      updated?.createdBy
+    ) {
+      try {
+        let msg = "Trạng thái của một phiên trong lịch trình đã được cập nhật.";
+        if (update.status === "approved") {
+          msg =
+            "Một phiên trong lịch trình bạn tạo đã được ban tổ chức phê duyệt.";
+        } else if (update.status === "rejected") {
+          msg =
+            "Một phiên trong lịch trình bạn tạo đã bị từ chối bởi ban tổ chức.";
+        }
+        await Notification.create({
+          userId: updated.createdBy,
+          type: "schedule",
+          message: msg,
+          data: { scheduleId: String(updated._id), status: update.status },
+        });
+      } catch (e) {
+        console.error("notify schedule creator on status change error:", e);
+      }
+    }
+
     res.json({ message: "Đã cập nhật" });
   } catch (err) {
     console.error("schedule update error:", err);
@@ -137,7 +264,11 @@ exports.update = async (req, res) => {
 
 exports.remove = async (req, res) => {
   try {
-    const s = await Schedule.findByIdAndUpdate(req.params.id, { deleted: true }, { new: true });
+    const s = await Schedule.findByIdAndUpdate(
+      req.params.id,
+      { deleted: true },
+      { new: true }
+    );
     if (!s) return res.status(404).json({ message: "Không tìm thấy" });
     res.json({ message: "Đã xoá (ẩn)" });
   } catch (err) {

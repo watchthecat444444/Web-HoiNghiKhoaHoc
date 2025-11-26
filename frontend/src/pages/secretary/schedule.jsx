@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import DefaultLayout from "@/components/layout/defaultLayout";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, MapPin, Info } from "lucide-react";
+import { Calendar, CalendarDays, Clock, MapPin, Info } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
 import { showToast } from "@/components/appToast";
 import ConfirmModal from "@/components/confirmModal";
 
 const OrganizerSchedule = () => {
   const [schedule, setSchedule] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [selectedRequestId, setSelectedRequestId] = useState("");
   const [form, setForm] = useState({
     date: "",
     time: "",
@@ -27,15 +29,27 @@ const OrganizerSchedule = () => {
   });
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  const renderStatus = (status) => {
+    const st = status || "approved";
+    if (st === "pending") return "Chờ duyệt";
+    if (st === "rejected") return "Từ chối";
+    return "Đã duyệt";
+  };
+
   useEffect(() => {
     (async () => {
       try {
-        const [sch, m] = await Promise.all([
+        const [sch, m, reqs] = await Promise.all([
           api.scheduleList(),
           api.publicMeta(),
+          api.scheduleRequestsList().catch(() => []),
         ]);
         setSchedule(sch);
         setMeta(m || null);
+        setRequests(Array.isArray(reqs) ? reqs : []);
+        if (!selectedRequestId && reqs && reqs.length) {
+          setSelectedRequestId(reqs[0].id);
+        }
 
         const startRaw = m?.conferenceStartDate || m?.date || null;
         const endRaw = m?.conferenceEndDate || null;
@@ -52,7 +66,12 @@ const OrganizerSchedule = () => {
         setError(e?.message || "Không tải được dữ liệu");
       }
     })();
-  }, []);
+  }, [selectedRequestId]);
+
+  const visibleSchedule = useMemo(() => {
+    if (!selectedRequestId) return schedule;
+    return schedule.filter((s) => s.requestId === selectedRequestId);
+  }, [schedule, selectedRequestId]);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -76,6 +95,7 @@ const OrganizerSchedule = () => {
         title: form.title,
         room: form.room,
         startAt,
+        ...(selectedRequestId ? { requestId: selectedRequestId } : {}),
       });
       const sch = await api.scheduleList();
       setSchedule(sch);
@@ -165,6 +185,58 @@ const OrganizerSchedule = () => {
             {error}
           </div>
         )}
+
+        {/* Yêu cầu từ ban tổ chức */}
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarDays className="w-5 h-5 text-puerto-rico-600" />
+              Yêu cầu soạn lịch trình từ ban tổ chức
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {requests.length === 0 ? (
+              <p className="text-sm text-gray-500">
+                Chưa nhận được yêu cầu nào từ ban tổ chức. Bạn vẫn có thể lập
+                lịch trình chung, nhưng nên trao đổi với ban tổ chức trước.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm text-gray-600 mb-2">
+                  Chọn một yêu cầu để lập lịch trình tương ứng. Các phiên bạn
+                  thêm sẽ được gửi cho ban tổ chức xét duyệt.
+                </p>
+                <div className="flex flex-col gap-2 max-h-48 overflow-y-auto">
+                  {requests.map((r) => (
+                    <button
+                      type="button"
+                      key={r.id}
+                      onClick={() => setSelectedRequestId(r.id)}
+                      className={`text-left border rounded-lg px-3 py-2 text-sm transition ${
+                        selectedRequestId === r.id
+                          ? "border-puerto-rico-500 bg-puerto-rico-50"
+                          : "border-gray-200 hover:bg-gray-50"
+                      }`}
+                    >
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="font-medium text-gray-900 line-clamp-2">
+                          {r.description}
+                        </span>
+                        <span className="text-xs text-gray-500 shrink-0">
+                          {new Date(r.createdAt).toLocaleDateString("vi-VN")}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-gray-600">
+                        Tổng phiên: {r.stats?.total || 0} · Chờ duyệt:{" "}
+                        {r.stats?.pending || 0}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Form nhập lịch trình chi tiết */}
         <Card className="mb-8">
@@ -262,7 +334,7 @@ const OrganizerSchedule = () => {
             </div>
           </CardHeader>
           <CardContent>
-            {schedule.length === 0 ? (
+            {visibleSchedule.length === 0 ? (
               <p className="text-gray-500">Chưa có lịch trình nào.</p>
             ) : (
               <div className="overflow-x-auto">
@@ -282,12 +354,15 @@ const OrganizerSchedule = () => {
                         <MapPin className="inline w-4 h-4 mr-1" /> Địa điểm / Phòng
                       </th>
                       <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700 border-b">
+                        Trạng thái
+                      </th>
+                      <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700 border-b">
                         Hành động
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {schedule.map((item) => (
+                    {visibleSchedule.map((item) => (
                       <tr
                         key={item.id}
                         className="hover:bg-gray-50 transition-colors"
@@ -352,6 +427,9 @@ const OrganizerSchedule = () => {
                           ) : (
                             item.room
                           )}
+                        </td>
+                        <td className="px-4 py-3 border-b">
+                          {renderStatus(item.status)}
                         </td>
                         <td className="px-4 py-3 border-b">
                           {editingId === item.id ? (

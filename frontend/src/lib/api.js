@@ -74,6 +74,9 @@ export const api = {
   scheduleCreate: (payload) => request("/api/schedule", { method: "POST", body: payload }),
   scheduleUpdate: (id, payload) => request(`/api/schedule/${id}`, { method: "PUT", body: payload }),
   scheduleDelete: (id) => request(`/api/schedule/${id}`, { method: "DELETE" }),
+  scheduleListByRequest: (requestId) => request(`/api/schedule/by-request/${requestId}`),
+  scheduleRequestsList: () => request("/api/schedule-requests"),
+  scheduleRequestCreate: (payload) => request("/api/schedule-requests", { method: "POST", body: payload }),
   // Notifications
   notifications: () => request("/api/notifications"),
   notificationDelete: (id) => request(`/api/notifications/${id}`, { method: "DELETE" }),
@@ -127,7 +130,11 @@ export const api = {
   statsExportCsv: () => request("/api/stats/export.csv"),
   // Documents
   docInvitation: (payload) => request("/api/documents/invitation", { method: "POST", body: payload }),
-  docCertificate: (payload) => request("/api/documents/certificate", { method: "POST", body: payload }),
+  docInvitationEmail: (payload) =>
+    request("/api/documents/invitation/email", { method: "POST", body: payload }),
+  docCertificate: (payload) =>
+    request("/api/documents/certificate", { method: "POST", body: payload }),
+  docHistory: () => request("/api/documents/history"),
 };
 
 export default api;
