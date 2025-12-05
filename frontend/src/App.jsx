@@ -44,6 +44,7 @@ import ResetPasswordPage from "./pages/reset-password";
 import ChangePasswordPage from "./pages/change-password";
 import OrganizerScheduleRequests from "./pages/organizer/schedule";
 import PageLoader from "@/components/pageLoader";
+import AppToastContainer from "@/components/appToast";
 import RoleRoute from "@/components/guards/roleRoute";
 import AuthRoute from "@/components/guards/authRoute";
 import GuestRoute from "@/components/guards/guestRoute";
@@ -130,6 +131,7 @@ function App() {
   return (
     <Router>
       <AppRoutes />
+      <AppToastContainer />
     </Router>
   );
 }

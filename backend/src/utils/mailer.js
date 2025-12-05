@@ -1,32 +1,34 @@
-const nodemailer = require("nodemailer");
+let resend = null;
+try {
+  const { Resend } = require("resend");
+  if (process.env.RESEND_API_KEY) {
+    resend = new Resend(process.env.RESEND_API_KEY);
+  }
+} catch (_) {
+  resend = null;
+}
 
 async function sendMail(to, subject, text, html) {
-  const host = process.env.MAIL_HOST;
-  const port = Number(process.env.MAIL_PORT || 587);
-  const user = process.env.MAIL_USER;
-  const pass = process.env.MAIL_PASS;
-  const service = process.env.MAIL_SERVICE; // e.g., 'Gmail'
+  const from = process.env.MAIL_FROM;
 
-  let transporter = null;
+  console.log("[MAIL attempt]", {
+    to,
+    subject,
+    hasResend: !!resend,
+    from,
+  });
 
-  if (user && pass && !host) {
-    transporter = nodemailer.createTransport({ service: service || "Gmail", auth: { user, pass } });
-  } else if (host && user && pass) {
-    transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: String(port) === "465",
-      auth: { user, pass },
-    });
-  }
-
-  if (!transporter) {
-    console.log("[MAIL disabled]", { to, subject, text, html });
+  if (!resend || !from) {
+    console.log("[MAIL disabled]", { reason: "missing Resend or MAIL_FROM", to, subject });
     return;
   }
 
-  await transporter.sendMail({ from: user, to, subject, text, html });
+  try {
+    await resend.emails.send({ from, to, subject, text, html });
+    console.log("[MAIL via Resend]", { to, subject });
+  } catch (err) {
+    console.error("Resend email error:", err);
+  }
 }
 
 module.exports = { sendMail };
-
